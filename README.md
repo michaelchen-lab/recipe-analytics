@@ -67,7 +67,7 @@ There are 2,609 recipes with missing `avg_rating` and 70 with missing `descripti
 
 ### NMAR Analysis
 
-We believe the missingness of `description` is likely **NMAR (Not Missing At Random)**. Whether an author writes a description may depend on the unobserved description itself. For example, an author may leave it blank because the recipe seems self-explanatory or because they believe they have nothing useful to add. Since that reason is related to the value that would have appeared in the missing field, the missingness cannot be fully explained by the other observed columns.
+We believe the missingness of `description` is likely **NMAR (Not Missing At Random)**. A short title, few steps, or a short ingredient list can make a recipe look self-explanatory. Those fields are observed, so an explanation that stopped there would be MAR. We still treat `description` as NMAR because an author can leave the field blank based on the description they would have written: they judge that the unwritten text would add nothing. That reason can remain after conditioning on the title, `n_steps`, `n_ingredients`, and submission date, so the observed columns do not fully explain the missingness.
 
 Additional data about the submission interface, whether the description field was optional or hidden, and the contributor's account tenure or prior submission count could help explain the missingness. With that information, the missingness might instead be treated as **MAR (Missing At Random)**.
 
@@ -89,7 +89,9 @@ To simulate the null hypothesis, we shuffled the missingness labels while leavin
 
 <iframe src="assets/missing-year.html" width="100%" height="520" frameborder="0"></iframe>
 
-None of the 1,000 shuffled differences was as extreme as the observed difference, giving an empirical **p-value of 0.000**. Since the p-value is below 0.05, we **reject the null hypothesis**. The missingness of `avg_rating` depends on `submission_year`. This is consistent with the data-generating process: newer recipes have had less time to receive reviews, so this missingness is plausibly **MAR**.
+None of the 1,000 shuffled differences was as extreme as the observed difference, giving an empirical **p-value of 0.000**. Since the p-value is below 0.05, we **reject the null hypothesis**. The missingness of `avg_rating` depends on `submission_year`, so `avg_rating` is not MCAR with respect to submission year.
+
+The permutation test only answers that dependence question. **MAR** is a separate claim about the data-generating process: missingness depends on observed columns, such as submission year, and does not depend on the rating a user would have given. That account is plausible, because newer recipes have had less time to receive reviews. The test does not show that `avg_rating` is MAR overall, and it leaves open an NMAR component if users also withhold stars from recipes they would have rated poorly.
 
 #### Test 2: Missingness of `avg_rating` and `sodium`
 
@@ -99,28 +101,30 @@ None of the 1,000 shuffled differences was as extreme as the observed difference
 
 **Test statistic:** The absolute difference in mean sodium percentage of daily value between recipes with missing and non-missing `avg_rating`.
 
-We again shuffled the missingness labels 1,000 times while leaving the sodium values fixed. The observed absolute difference was only 0.35 percentage points of daily value, and the permutation test produced a **p-value of 0.879**.
+We again shuffled the missingness labels 1,000 times while leaving the sodium values fixed. The observed absolute difference was only 0.35 percentage points of daily value, and the permutation test produced a **p-value of 0.890**.
 
 Since the p-value is above 0.05, we **fail to reject the null hypothesis**. We do not have evidence that the missingness of `avg_rating` depends on sodium content. This result only addresses sodium; it does not prove that `avg_rating` is MCAR with respect to every column.
 
 ## Hypothesis Testing
 
-We tested the direction established in our checkpoints:
+The test uses the 81,173 recipes with a valid average rating. Each recipe is one observation, and the groups are recipes at or below 300 calories and recipes above 300 calories.
 
-- **Null hypothesis:** In the population of Food.com recipes and ratings, lower-calorie recipes do not receive higher ratings on average than higher-calorie recipes.
-- **Alternative hypothesis:** Lower-calorie recipes receive higher ratings on average than higher-calorie recipes.
+- **Null hypothesis:** Calorie-group labels are exchangeable. Low-calorie and high-calorie recipes have the same distribution of average ratings, and any difference in means is due to chance.
+- **Alternative hypothesis:** The mean rating of recipes with at most 300 calories is higher than the mean rating of recipes with more than 300 calories.
 - **Test statistic:** mean rating of recipes with at most 300 calories minus mean rating of recipes with more than 300 calories.
 - **Significance level:** 0.05.
 
-We shuffled calorie-group labels 1,000 times. The observed statistic was `4.62955 - 4.62130 = 0.00825` stars.
+Difference in means matches the question, which asks whether one group is rated higher on average. The test is one-sided because only a higher low-calorie mean counts as evidence for the alternative. The 0.05 cutoff was set before computing the p-value. A permutation test matches the null: we shuffle calorie-group labels and leave the ratings fixed. It does not require ratings to be normal, which would be a poor assumption because the ratings are piled near 5 stars.
+
+We shuffled the labels 1,000 times. The observed statistic was `4.62955 - 4.62130 = 0.00825` stars.
 
 <iframe src="assets/hypothesis.html" width="100%" height="520" frameborder="0"></iframe>
 
-The one-sided permutation p-value was **0.029**, so we reject the null hypothesis. The data provide evidence that lower-calorie recipes receive higher ratings on average. However, the difference is only 0.008 stars and is practically very small.
+The one-sided permutation p-value was **0.029**, so we reject the null hypothesis. The data provide evidence that lower-calorie recipes receive higher ratings on average. The difference is only 0.008 stars, so it is practically very small. Because the ratings are observational, this test does not show that lowering the calorie count causes a higher rating.
 
 ## Framing a Prediction Problem
 
-We predict a recipe's `avg_rating` using information available when it is posted. This is a **regression** problem because the response is numeric. We use RMSE in stars so large errors receive more weight and the metric remains on the rating scale.
+We predict a recipe's `avg_rating` using information available when it is posted. This is a **regression** problem because the response is numeric. We use RMSE in stars. `LinearRegression` is fit by minimizing squared error, and RMSE puts that error back on the rating scale. RMSE is preferable to MAE because a large miss should count more than a small one. RMSE is preferable to $R^2$ for reporting because a value in stars can be compared with a constant prediction, whereas $R^2$ is a unitless share of variance and is hard to read when almost every rating sits near 5.
 
 Ratings, review text, and the number of ratings are unavailable for a newly posted recipe and are excluded. Nutrition, ingredients, steps, and tags are known at prediction time. We made one 80/20 train/test split and used the same rows for the baseline and final models.
 
@@ -128,26 +132,30 @@ Ratings, review text, and the number of ratings are unavailable for a newly post
 
 The baseline is a linear regression in one scikit-learn `Pipeline`. It uses:
 
-- `calories`: quantitative, passed through.
-- `n_ingredients`: quantitative, passed through.
-- `course`: nominal, one-hot encoded into course indicators.
+- `calories`: quantitative and passed through because calorie content is central to our research question and may be associated with recipe satisfaction.
+- `n_ingredients`: quantitative and passed through because the number of ingredients measures recipe complexity, which may affect a user's experience and rating.
+- `course`: nominal and one-hot encoded because different types of recipes may receive different ratings, but course categories have no natural ordering.
 
-Thus, the model has two quantitative features, one nominal feature, and no ordinal features. Its test RMSE is **0.634088** stars. A constant model that always predicts the training mean has test RMSE **0.635855**, so the baseline is only slightly better. This reflects the limited signal in recipe metadata and the concentration of ratings near 5 stars.
+Thus, the model has two quantitative features, one nominal feature, and no ordinal features. Its test RMSE is **0.634088** stars. A constant model that always predicts the training mean has test RMSE **0.635855**. The baseline is not a good predictor. It beats predicting the training-set mean by only about 0.002 stars, which is what we expect when ratings are concentrated near 5 and the fields known at posting time contain little information about the eventual average.
 
 ## Final Model
 
-The final model adds two quantitative features:
+The final model keeps the baseline inputs and engineers two quantitative features inside the same `Pipeline`. Both are known when a recipe is posted, and neither is a monotone rescaling of a single column.
 
-- `sugar`, because two recipes with the same calories can have very different nutritional composition.
-- `n_steps`, because difficulty and complexity may affect a cook's experience.
+- `calories_per_ingredient`: calories divided by the number of ingredients, using at least one ingredient. A 400-calorie recipe made from three ingredients is a different dish from a 400-calorie recipe made from twelve ingredients.
+- `log_sugar_vs_calories`: `log(1 + sugar) - log(1 + calories)`. This compares how sugary a recipe is relative to its energy, so a cookie and a savory dish with the same calories are not treated as the same recipe. Adding 1 before the log keeps the value finite when calories are recorded as 0.
 
-We use a `RandomForestRegressor`, a random forest model based on the decision-tree and ensemble methods taught in the course. By averaging predictions from many trees, it can learn nonlinear patterns and interactions while being less sensitive to an individual tree's variance. Numeric features pass through and `course` is one-hot encoded in the same `Pipeline`.
+`sugar` is used only to build `log_sugar_vs_calories`. It is not a model column. The model therefore has four quantitative features (`calories`, `n_ingredients`, `calories_per_ingredient`, `log_sugar_vs_calories`) and one nominal feature (`course`, one-hot encoded). None are ordinal.
 
-Before searching, we chose `max_depth` because it controls the complexity and number of interactions available to each tree, and `min_samples_leaf` because requiring more training examples in each leaf reduces overfitting. Using 100 trees, we searched depths 3, 5, 8, and 12 and minimum leaf sizes 20, 100, and 500 with three-fold cross-validation on the training data. The best setting was **max depth 5 and minimum leaf size 100**.
+The same engineered columns are first fit with `LinearRegression`, the same model class as the baseline. That comparison separates the new features from the change of algorithm. On the test set this linear model has RMSE **0.634098**, which does not beat the baseline.
+
+The final model is a `RandomForestRegressor` with 100 trees. A random forest can use nonlinear relationships and interactions among the baseline columns and the two engineered features. Averaging many trees reduces the variance of a single tree.
+
+Before looking at the test set, we searched `max_depth` in {3, 5, 8, 12} and `min_samples_leaf` in {20, 100, 500} with `GridSearchCV` and three-fold cross-validation on the training data only. `max_depth` controls how many interactions each tree can use. `min_samples_leaf` requires more training recipes in each leaf, which reduces overfitting. The best setting was **max depth 5 and minimum leaf size 100**, with a validation RMSE of **0.640242**.
 
 <iframe src="assets/model-rmse.html" width="100%" height="520" frameborder="0"></iframe>
 
-The final model's training RMSE is **0.638868** and test RMSE is **0.633963**. It improves on the baseline test RMSE of 0.634088, although the improvement is small. The result suggests that sugar, number of steps, and nonlinear relationships add some predictive information, but recipe metadata alone cannot explain much of the variation in ratings.
+The final model's training RMSE is **0.639062** and its test RMSE is **0.633995**. That is a small improvement on the baseline test RMSE of 0.634088. The engineered features do not help the linear model. The forest does, but ratings are concentrated near 5 stars, so the gain is small.
 
 ## Fairness Analysis
 
@@ -157,8 +165,8 @@ We assess whether the fitted final model performs differently for lower- and hig
 - **Alternative hypothesis:** The model is not fair with respect to calorie group. Its RMSE differs between the two groups.
 - **Test statistic:** the absolute difference in RMSE between the groups. Larger values favor the alternative.
 
-We kept the final model and its squared test residuals fixed, shuffled the calorie-group labels 1,000 times, and recalculated the statistic. We did not refit the model. The RMSE was 0.629205 for lower-calorie recipes and 0.638581 for higher-calorie recipes, an absolute gap of 0.009375.
+We kept the final model and its squared test residuals fixed, shuffled the calorie-group labels 1,000 times, and recalculated the statistic. We did not refit the model. The RMSE was 0.629181 for lower-calorie recipes and 0.638666 for higher-calorie recipes, an absolute gap of 0.009485.
 
 <iframe src="assets/fairness.html" width="100%" height="520" frameborder="0"></iframe>
 
-The two-sided permutation p-value was **0.576**. At the 0.05 level, we fail to reject the null hypothesis. We do not have evidence that the final model's predictive performance differs between lower- and higher-calorie recipes. This result does not prove fairness for every possible group; it only addresses the calorie grouping and metric tested here.
+The two-sided permutation p-value was **0.578**. At the 0.05 level, we fail to reject the null hypothesis. We do not have evidence that the final model's predictive performance differs between lower- and higher-calorie recipes. This result does not prove fairness for every possible group; it only addresses the calorie grouping and metric tested here.
