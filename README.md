@@ -22,6 +22,7 @@ The columns most relevant to this analysis are:
 - `sugar`: sugar as a percentage of daily value, extracted from `nutrition`.
 - `tags`: labels assigned to the recipe by its author.
 - `course`: a course category derived from `tags`.
+- `rating`: the star rating on one review. A recorded 0 means the reviewer did not choose a star rating.
 - `avg_rating`: the mean of a recipe's valid star ratings.
 
 ## Data Cleaning and Exploratory Data Analysis
@@ -56,7 +57,7 @@ The two rating distributions look nearly identical and are concentrated near 5 s
 
 | calorie_category | recipe_count | mean_rating | median_minutes | mean_steps | mean_ingredients | median_sugar_pdv |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| High Calorie (> 300 cal) | 41,188 | 4.621 | 45 | 11.270 | 10.110 | 29 |
+| High Calorie (> 300 cal) | 41,188 | 4.621 | 45 | 11.270 | 10.112 | 29 |
 | Low Calorie (<= 300 cal) | 39,985 | 4.630 | 30 | 8.811 | 8.273 | 18 |
 
 Higher-calorie recipes tend to take longer, have more steps and ingredients, and contain more sugar. These differences are important because calorie group is associated with recipe complexity and composition, not just calories.
@@ -83,7 +84,7 @@ We performed two permutation tests to determine whether the missingness of `avg_
 
 For easier interpretation, we express submission time as **years since 2000** (`submission_year - 2000`). Subtracting the same reference year from every value does not change the difference or permutation-test result.
 
-**Test statistic:** The absolute difference in mean years since 2000 between recipes with missing and non-missing `avg_rating`.
+**Test statistic:** The difference in mean years since 2000 (missing minus not missing). The p-value is two-sided: a simulated difference counts when its absolute value is at least as large as the observed absolute difference.
 
 To simulate the null hypothesis, we shuffled the missingness labels while leaving submission time fixed. Missing-rating recipes were submitted an average of 0.73 years later than recipes with ratings (**10.18 years after 2000 versus 9.45 years after 2000**).
 
