@@ -4,7 +4,7 @@
 
 ## Introduction
 
-Does choosing a lower-calorie recipe require sacrificing satisfaction? We study whether Food.com recipes with at most 300 calories per serving receive higher ratings on average than recipes with more than 300 calories. This question matters to home cooks choosing between nutrition and indulgence, recipe authors trying to satisfy readers, and recommendation systems that should not assume richer food is always preferred.
+Does choosing a lower-calorie recipe require sacrificing satisfaction? We study whether Food.com recipes with at most 300 calories per serving receive higher ratings on average than recipes with more than 300 calories. This question is vital to authors of recipes, as they can understand which recipes generally perform better, increasing motivation for creating recipes that tailor either towards low or high calorie recipes. This may also help users understand ratings better: it is possible that ratings are biased towards lower-calories recipes due to perceived health benefits.
 
 The data contain **83,782 recipes** from `RAW_recipes.csv` and **731,927 user interactions** from `interactions.csv`. Each interaction may include a rating from 1 to 5; a recorded 0 means the user did not provide a star rating.
 
@@ -40,6 +40,14 @@ The data contain **83,782 recipes** from `RAW_recipes.csv` and **731,927 user in
 We left-merged interactions onto recipes using `id` and `recipe_id`, preserving recipes with no interactions. We replaced ratings of 0 with missing values because 0 represents a review without stars rather than a true zero-star score. We then averaged each recipe's valid ratings and attached the result to one row per recipe.
 
 Next, we parsed the seven entries in `nutrition` into numeric columns, converted `submitted` to a datetime, extracted `submission_year`, and split recipes into lower-calorie (at most 300 calories) and higher-calorie (more than 300 calories) groups. Of the 83,782 recipes, 2,609 lack a valid average rating.
+
+Columns created in this step:
+
+- `avg_rating`: the mean of a recipe's ratings from 1 to 5. Recorded 0s are missing and do not enter the mean. A recipe with no such rating has a missing `avg_rating`.
+- `n_ratings`: the number of ratings from 1 to 5 that went into `avg_rating`. A recipe whose reviews are all recorded 0s has `n_ratings` of 0.
+- `calories`, `total_fat`, `sugar`, `sodium`, `protein`, `saturated_fat`, and `carbohydrates`: the seven values in `nutrition`, in that order. `calories` is kilocalories per serving. The other six are percentages of daily value. The analysis uses `calories`, `sugar`, and `sodium`.
+- `submission_year`: the calendar year of `submitted`.
+- `calorie_category`: `Low Calorie (<= 300 cal)` when `calories` is at most 300, and `High Calorie (> 300 cal)` otherwise.
 
 Here are the first five rows of the cleaned data:
 
@@ -78,7 +86,7 @@ Higher-calorie recipes tend to take longer, have more steps and ingredients, and
 
 ## Assessment of Missingness
 
-There are 2,609 recipes with missing `avg_rating` and 70 with missing `description`.
+There are 2,609 recipes with missing `avg_rating` and 70 with missing `description`. Of the 2,609, 2,608 have at least one review, and every rating on those reviews is a recorded 0. One recipe has no interaction row.
 
 ### NMAR Analysis
 
@@ -88,7 +96,7 @@ Additional data about the submission interface, whether the description field wa
 
 ### Missingness Dependency
 
-We performed two permutation tests to determine whether the missingness of `avg_rating` depends on observed columns. A recipe has a missing average rating when it has no valid 1–5 star ratings. For both tests, we used **1,000 permutations** and a significance level of **0.05**.
+We performed two permutation tests to determine whether the missingness of `avg_rating` depends on observed columns. A recipe has a missing average rating when it has no rating from 1 to 5. That is almost always a recipe whose reviews were posted without a star, not a recipe that has not been reviewed. For both tests, we used **1,000 permutations** and a significance level of **0.05**.
 
 #### Test 1: Missingness of `avg_rating` and `submission_year`
 
@@ -104,9 +112,9 @@ To simulate the null hypothesis, we shuffled the missingness labels while leavin
 
 <iframe src="assets/missing-year.html" width="100%" height="520" frameborder="0"></iframe>
 
-None of the 1,000 shuffled differences was as extreme as the observed difference, giving an empirical **p-value of 0.000**. Since the p-value is below 0.05, we **reject the null hypothesis**. The missingness of `avg_rating` depends on `submission_year`, so `avg_rating` is not MCAR with respect to submission year.
+None of the 1,000 shuffled differences was as extreme as the observed difference, so the empirical **p-value is less than 0.001**. Since the p-value is below 0.05, we **reject the null hypothesis**. The missingness of `avg_rating` depends on `submission_year`, so `avg_rating` is not MCAR with respect to submission year.
 
-The permutation test only answers that dependence question. **MAR** is a separate claim about the data-generating process: missingness depends on observed columns, such as submission year, and does not depend on the rating a user would have given. That account is plausible, because newer recipes have had less time to receive reviews. The test does not show that `avg_rating` is MAR overall, and it leaves open an NMAR component if users also withhold stars from recipes they would have rated poorly.
+That dependence is not the same as "newer recipes have not been reviewed." Of the 2,609 recipes with a missing average, 2,608 have at least one review, and every rating on those reviews is a recorded 0. Only one recipe has no interaction row. The missing average is a recipe whose reviewers did not select a star. **MAR** is still a plausible account of the data-generating process: the chance of a star-less review depends on when the recipe was posted, which we observe, and not on the star the reviewer would have chosen. The permutation test does not establish that account. It also leaves open an NMAR component if reviewers skip the stars when they would have given a low rating.
 
 #### Test 2: Missingness of `avg_rating` and `sodium`
 
@@ -153,7 +161,7 @@ The baseline is a linear regression in one scikit-learn `Pipeline`. It uses:
 
 - `calories` (Quantitative): Calorie content is central to our research question and may be associated with recipe satisfaction.
 - `n_ingredients` (Quantitative): The number of ingredients measures recipe complexity, which may affect a user's experience and rating.
-- `course` (Nominal; One-hot encoded): Different types of recipes may receive different ratings, but course categories have no natural ordering.
+- `course` (Nominal; One-hot encoded): Taken from `tags` by checking `desserts`, `main-dish`, `side-dishes`, `appetizers`, `breakfast`, `beverages`, `soups-stews`, and `salads`, in that order. The first name that appears is kept. A recipe with none of them is `other`. These labels have no natural ordering, so the column is one-hot encoded.
 
 Thus, the model has two quantitative features, one nominal feature, and no ordinal features. Its test RMSE is **0.634088** stars. A constant model that always predicts the training mean has test RMSE **0.635855**. The baseline is not a good predictor. It beats predicting the training-set mean by only about 0.002 stars, which is what we expect when ratings are concentrated near 5 and the fields known at posting time contain little information about the eventual average.
 
